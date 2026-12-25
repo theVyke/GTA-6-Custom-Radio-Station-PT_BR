@@ -2,9 +2,9 @@
 
 Adicione suas próprias estações à roda de rádios do GTA VI com interface totalmente em **português do Brasil**. Toque músicas locais, playlists do YouTube, Plex, servidores Subsonic (Navidrome, Gonic) ou Spotify. Com o áudio integrado ao jogo ativado, o som sai direto do carro ou das caixas de som do mapa, fica abafado com as portas fechadas e diminui conforme você se afasta.
 
-![Menu nativo de Configurações da rádio em português do Brasil, com as sete abas traduzidas e descrições enumeradas](docs/pt-br-menu.jpg)
+![Roda de rádios do GTA VI em português do Brasil com barra de progresso, capa da faixa e caixa de controles](docs/pt-br-roda.jpg?raw=1)
 
-![Roda de rádios do GTA VI exibindo múltiplas estações personalizadas e capa da faixa atual](docs/pt-br-roda.jpg)
+![Menu nativo de Configurações da rádio em português do Brasil, com as sete abas traduzidas e descrições enumeradas](docs/pt-br-menu.jpg)
 
 [Sobre este fork](#sobre-este-fork) · [Novidades desta versão](#o-que-muda-nesta-versão) · [Passo a passo de instalação](#passo-a-passo-de-instalação) · [Fontes de música](#fontes-de-música) · [Múltiplas estações e grupos](#suas-próprias-estações-e-grupos) · [Controles](#controles) · [Solução de problemas](#solução-de-problemas) · [Créditos e licença](#licença-e-créditos)
 
