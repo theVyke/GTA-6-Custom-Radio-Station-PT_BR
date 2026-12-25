@@ -1,0 +1,32 @@
+{
+  "locale": "pt-BR",
+  "style_notes": [
+    "Português brasileiro natural para jogos: frases diretas e verbos no infinitivo para ações.",
+    "Preservar nomes definidos pelo jogador, músicas, pastas, marcas (Spotify, Apple Music, TIDAL, YouTube, Plex, Subsonic, Xbox, PlayStation, DualSense), comandos INI e parâmetros {nome}.",
+    "Manter 'Custom' como nome próprio padrão da estação principal.",
+    "Respeitar limites de largura de cada linha (max_chars) para evitar corte em 720p e 1080p."
+  ],
+  "terms": {
+    "Custom Radio Settings": "Configurações da rádio",
+    "Stations": "Estações",
+    "Sources / Music sources": "Fontes / Fontes de música",
+    "Radio wheel": "Roda de rádios",
+    "Multiple stations": "Múltiplas estações",
+    "Custom on the radio wheel": "Exibir Custom na roda de rádios",
+    "Shuffle": "Ordem aleatória",
+    "Now playing": "Tocando agora",
+    "Skip / Next song / Next track": "Próxima música",
+    "Previous song / Previous track": "Música anterior",
+    "Hold": "Manter pressionado",
+    "Double-tap": "Pressionar duas vezes",
+    "Save": "Salvar",
+    "Cancel": "Cancelar",
+    "Back": "Voltar",
+    "Clear": "Limpar",
+    "Restore default": "Restaurar padrão",
+    "Group": "Grupo",
+    "World radios": "Rádios do mundo",
+    "Any taste": "Qualquer gosto",
+    "On / Off": "Ligado / Desligado"
+  }
+}

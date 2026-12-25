@@ -149,6 +149,7 @@ static int check_default_logo(const fs::path& png) {
     return 0;
 }
 #include "menu_blockers_checks.inc"
+#include "menu_pt_br_checks.inc"
 static int check_exit_request() {
     REQUIRE(!parse_config("volume=70\n").exit_game_menu);
     REQUIRE(!parse_config("exit_game_menu=garbage\n").exit_game_menu);
@@ -178,6 +179,7 @@ int wmain(int argc, wchar_t **argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::cout << std::unitbuf;
     if(argc==3 && std::wstring(argv[1])==L"--check-blockers")return check_blockers(argv[2]);
+    if(argc==3 && std::wstring(argv[1])==L"--check-pt-br")return check_pt_br_pilot(argv[2]);
     if(argc==3 && std::wstring(argv[1])==L"--check-logo")return check_default_logo(argv[2]);
     if(argc==3 && std::wstring(argv[1])==L"--check-volume")return check_volume_saves(argv[2]);
     if((argc==2 && std::wstring(argv[1])==L"--check-native") ||

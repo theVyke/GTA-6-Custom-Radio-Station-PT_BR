@@ -10,6 +10,46 @@
 
 namespace fm::json {
 
+// Strict UTF-8 check (rejects embedded NUL, overlong sequences, UTF-16 surrogates and > U+10FFFF).
+inline bool valid_utf8(const char* s, size_t n)
+{
+    for (size_t i = 0; i < n;) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c == 0) return false;
+        if (c < 0x80) { ++i; continue; }
+        size_t len = 0;
+        unsigned cp = 0, min_cp = 0;
+        if ((c & 0xE0) == 0xC0) { len = 2; cp = c & 0x1Fu; min_cp = 0x80u; }
+        else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0Fu; min_cp = 0x800u; }
+        else if ((c & 0xF8) == 0xF0) { len = 4; cp = c & 0x07u; min_cp = 0x10000u; }
+        else return false;
+        if (i + len > n) return false;
+        for (size_t k = 1; k < len; ++k) {
+            const unsigned char cc = static_cast<unsigned char>(s[i + k]);
+            if ((cc & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (cc & 0x3Fu);
+        }
+        if (cp < min_cp || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return false;
+        i += len;
+    }
+    return true;
+}
+
+inline bool parse_hex4(const char* p, unsigned& out)
+{
+    unsigned v = 0;
+    for (int i = 0; i < 4; ++i) {
+        const unsigned char c = static_cast<unsigned char>(p[i]);
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= unsigned(c - '0');
+        else if (c >= 'a' && c <= 'f') v |= unsigned(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') v |= unsigned(c - 'A' + 10);
+        else return false;
+    }
+    out = v;
+    return true;
+}
+
 struct Json {
     enum Kind { Null, Bool, Num, Str, Arr, Obj } kind = Null;
     double num = 0;
@@ -32,26 +72,50 @@ struct JsonParser {
     const char* p;
     const char* e;
     int depth = 0;
+    bool strict = false;
     void ws() { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) ++p; }
     bool str(std::string& out)
     {
         if (p >= e || *p != '"') return false;
         ++p;
         while (p < e && *p != '"') {
-            if (*p == '\\' && p + 1 < e) {
+            if (strict && static_cast<unsigned char>(*p) < 0x20) return false;
+            if (*p == '\\') {
+                if (p + 1 >= e) {
+                    if (strict) return false;
+                    out += *p++;
+                    continue;
+                }
                 ++p;
                 switch (*p) {
+                case '"': case '\\': case '/': out += *p; break;
                 case 'n': out += '\n'; break;
                 case 't': out += '\t'; break;
-                case 'r': case 'b': case 'f': break;
+                case 'r': if (strict) out += '\r'; break;
+                case 'b': if (strict) out += '\b'; break;
+                case 'f': if (strict) out += '\f'; break;
                 case 'u': {
                     if (e - p < 5) return false;
-                    unsigned cp = strtoul(std::string(p + 1, 4).c_str(), nullptr, 16);
-                    p += 4;
-                    if (cp >= 0xD800 && cp <= 0xDBFF && e - p >= 7 && p[1] == '\\' && p[2] == 'u') {
-                        const unsigned lo = strtoul(std::string(p + 3, 4).c_str(), nullptr, 16);
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        p += 6;
+                    unsigned cp = 0;
+                    if (strict) {
+                        if (!parse_hex4(p + 1, cp) || cp == 0) return false;
+                        p += 4;
+                        if (cp >= 0xDC00u && cp <= 0xDFFFu) return false;
+                        if (cp >= 0xD800u && cp <= 0xDBFFu) {
+                            if (e - p < 7 || p[1] != '\\' || p[2] != 'u') return false;
+                            unsigned lo = 0;
+                            if (!parse_hex4(p + 3, lo) || lo < 0xDC00u || lo > 0xDFFFu) return false;
+                            cp = 0x10000u + ((cp - 0xD800u) << 10) + (lo - 0xDC00u);
+                            p += 6;
+                        }
+                    } else {
+                        cp = strtoul(std::string(p + 1, 4).c_str(), nullptr, 16);
+                        p += 4;
+                        if (cp >= 0xD800 && cp <= 0xDBFF && e - p >= 7 && p[1] == '\\' && p[2] == 'u') {
+                            const unsigned lo = strtoul(std::string(p + 3, 4).c_str(), nullptr, 16);
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                            p += 6;
+                        }
                     }
                     if (cp < 0x80) out += (char)cp;
                     else if (cp < 0x800) { out += (char)(0xC0 | cp >> 6); out += (char)(0x80 | (cp & 63)); }
@@ -59,7 +123,9 @@ struct JsonParser {
                     else { out += (char)(0xF0 | cp >> 18); out += (char)(0x80 | (cp >> 12 & 63)); out += (char)(0x80 | (cp >> 6 & 63)); out += (char)(0x80 | (cp & 63)); }
                     break;
                 }
-                default: out += *p;
+                default:
+                    if (strict) return false;
+                    out += *p;
                 }
                 ++p;
             } else {

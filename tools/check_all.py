@@ -92,6 +92,7 @@ def main():
                       ("menu: logo", menu, "--check-logo", "src/custom-default.png"),
                       ("menu: native rows", menu, "--check-native"),
                       ("menu: stations page", menu, "--check-stations"),
+                      ("menu: PT-BR pilot and i18n", menu, "--check-pt-br", out / "pt-br"),
                       ("menu: blockers", menu, "--check-blockers", out / "blockers"),
                       ("menu: focus", menu, "--check-focus"),
                       ("playback", m / "gta6cr_playback_tests.exe", out / "playback")])
@@ -103,7 +104,9 @@ def main():
                       ("settings file", t / "gta6cr_menu_tests.exe", "package/plugins/gta6-custom-radio/radio.ini"),
                       ("switch drawing", t / "gta6cr_switch_raster.exe"),
                       ("settings saving", t / "gta6cr_menu_persistence.exe"),
-                      ("log checker", sys.executable, "tools/check_log.py", "--self-test")])
+                      ("log checker", sys.executable, "tools/check_log.py", "--self-test"),
+                      ("i18n inventory", sys.executable, "tools/export_i18n_inventory.py", "--check"),
+                      ("i18n catalog (PT-BR)", sys.executable, "tools/check_i18n.py", "--strict-length", "--audit-sources")])
     print("Testing")
     with cf.ThreadPoolExecutor() as pool:
         for f in [pool.submit(lane, l) for l in lanes]:

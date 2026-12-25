@@ -5,6 +5,8 @@
 struct vise_host_api_v1;
 
 namespace fm::pause_row {
+bool sync_ui_labels();
+const char* native_radio_row_label();
 void install(LogFn log,const menu::Actions&,const vise_host_api_v1*);
 void shutdown();
 bool active();

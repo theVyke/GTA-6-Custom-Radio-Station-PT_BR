@@ -1,6 +1,7 @@
 // Native pause entry and Settings host. Only game UI callbacks cross this bridge.
 #include "menu_pause_row.hpp"
 #include "menu_native.hpp"
+#include "i18n.hpp"
 #include "text_hook.hpp"
 #include "wheel_probe.hpp"
 #include <windows.h>
@@ -39,6 +40,9 @@ extern "C" {
     bool cr_sidebar_failed();
     bool cr_poll(Event*);
     void cr_shutdown();
+    bool cr_set_ui_labels(const uint8_t*,size_t,const uint8_t*,size_t,const uint8_t*,size_t);
+    void cr_reset_ui_labels();
+    const char* cr_radio_label(uint32_t);
 }
 std::atomic<LogFn> report{};
 std::array<void*,5> callbacks{};
@@ -200,8 +204,28 @@ void shutdown(){
     }
     report=nullptr;
 }
+bool sync_ui_labels(){
+    if(!fm::i18n::is_localized()){
+        cr_reset_ui_labels();
+        return true;
+    }
+    const auto row=fm::i18n::pause_row_label();
+    const auto title=fm::i18n::pause_screen_title();
+    const auto exit_row=fm::i18n::pause_exit_label();
+    if(cr_set_ui_labels(reinterpret_cast<const uint8_t*>(row.data()),row.size(),
+                        reinterpret_cast<const uint8_t*>(title.data()),title.size(),
+                        reinterpret_cast<const uint8_t*>(exit_row.data()),exit_row.size()))
+        return true;
+    cr_reset_ui_labels();
+    cr_log("rejected localized pause labels; keeping English defaults");
+    return false;
+}
+const char* native_radio_row_label(){
+    return cr_radio_label(0xC6AD0007u);
+}
 void install(LogFn log,const menu::Actions& actions,const vise_host_api_v1* host){
     if(ready || shared)return;
+    sync_ui_labels();
     auto game=find_game_base();
     if(!game){log("native radio: game UI unavailable");return;}
     report=log;

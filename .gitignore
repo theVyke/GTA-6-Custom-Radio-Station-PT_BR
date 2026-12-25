@@ -1,6 +1,11 @@
 build/
 vise-sdk-src/
+vise-040-src/
+sdk-install/
 dist/
+pub/
+candidate/
+backup-pt-br-*/
 .hermes.md
 NOTES.md
 logs/
@@ -9,3 +14,9 @@ logs/
 /third_party/radio-native/target/
 /package/plugins/gta6-custom-radio/radio-menu-theme/
 __pycache__/
+*.pyc
+.vs/
+.vscode/
+CMakeSettings.json
+CMakeUserPresets.json
+Thumbs.db

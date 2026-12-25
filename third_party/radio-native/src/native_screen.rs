@@ -167,7 +167,7 @@ pub(crate) fn text_for(hash: u32) -> Option<*const c_char> {
 
 fn static_text(hash: u32) -> Option<*const c_char> {
     match hash & !HASH_GEN_BIT {
-        HASH_TITLE_RADIO => Some(c"CUSTOM RADIO SETTINGS".as_ptr()),
+        HASH_TITLE_RADIO => Some(crate::UI_LABELS.screen_title.cstr().as_ptr()),
         _ => None,
     }
 }

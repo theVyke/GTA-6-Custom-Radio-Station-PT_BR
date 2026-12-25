@@ -179,17 +179,16 @@ private:
                 SendMessageW(list,LB_RESETCONTENT,0,0);
                 editing=!view.empty() && (view.back().flags&(Row::typing|Row::recording));
                 const bool child=!view.empty() && (view.back().flags&Row::child);
-                std::string name(menu::stock::tabs[t].title);
-                for(char& c:name)if(c>='a' && c<='z')c-=32;
+                const std::string name=fm::i18n::upper_utf8(menu::localized_tab_title(t));
                 int chosen=0;
                 for(unsigned i=0;i<view.size();++i){
                     const auto& row=view[i];
                     if(row.tab!=name || bool(row.flags&Row::child)!=child)continue;
                     auto text=row.label;
-                    if(row.kind==Row::toggle)text+=row.current?"   On":"   Off";
+                    if(row.kind==Row::toggle)text+=row.current?fm::i18n::tr("pause.shared.on_suffix","   On"):fm::i18n::tr("pause.shared.off_suffix","   Off");
                     if(row.kind==Row::slider && text.find(": ")==std::string::npos)
                         text+="   "+std::to_string(row.minimum+row.current);
-                    if(!row.enabled)text+="   (locked)";
+                    if(!row.enabled)text+=fm::i18n::tr("pause.shared.locked_suffix","   (locked)");
                     auto at=SendMessageW(list,LB_ADDSTRING,0,LPARAM(wide(text).c_str()));
                     if(at<0)continue;
                     SendMessageW(list,LB_SETITEMDATA,at,i);
@@ -231,7 +230,8 @@ private:
         wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);
         wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
         if(!RegisterClassW(&wc))return;
-        panel=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"Custom Radio Settings",
+        const auto wnd_title=wide(fm::i18n::tr("pause.radio.heading","Custom Radio Settings"));
+        panel=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,wnd_title.c_str(),
             WS_POPUP|WS_BORDER,0,0,224,42,game,nullptr,wc.hInstance,nullptr);
         if(!panel){UnregisterClassW(wc.lpszClassName,wc.hInstance);return;}
         SetWindowLongPtrW(panel,GWLP_USERDATA,LONG_PTR(this));
@@ -240,14 +240,16 @@ private:
             SendMessageW(wnd,WM_SETFONT,WPARAM(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
             return wnd;
         };
-        add(launch,L"BUTTON",L"Custom Radio Settings  (F7)",WS_VISIBLE|WS_TABSTOP,0,0,221,39);
+        add(launch,L"BUTTON",wide(fm::i18n::tr("pause.shared.launch_f7","Custom Radio Settings  (F7)")).c_str(),WS_VISIBLE|WS_TABSTOP,0,0,221,39);
         tabs=add(tab,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,12,12,612,232);
-        for(auto& t:menu::stock::tabs)SendMessageW(tabs,CB_ADDSTRING,0,LPARAM(wide(std::string(t.title)).c_str()));
+        for(size_t ti=0;ti<std::size(menu::stock::tabs);++ti)SendMessageW(tabs,CB_ADDSTRING,0,LPARAM(wide(menu::localized_tab_title(ti)).c_str()));
         list=add(40,L"LISTBOX",L"",LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_BORDER|WS_TABSTOP,12,46,612,212);
         description=add(41,L"STATIC",L"",SS_NOPREFIX,14,268,608,119);
-        auto button=[&](int id,const wchar_t* text,int x,int w){add(id,L"BUTTON",text,WS_TABSTOP,x,397,w,34);};
-        button(less,L"-",12,42);button(more,L"+",60,42);button(select,L"Select",108,99);
-        button(reset,L"Restore default",213,130);button(all,L"Restore tab",349,122);button(back,L"Back",477,147);
+        auto button=[&](int id,const std::wstring& text,int x,int w){add(id,L"BUTTON",text.c_str(),WS_TABSTOP,x,397,w,34);};
+        button(less,L"-",12,42);button(more,L"+",60,42);button(select,wide(fm::i18n::tr("pause.shared.select","Select")),108,99);
+        button(reset,wide(fm::i18n::tr("pause.shared.restore_default","Restore default")),213,130);
+        button(all,wide(fm::i18n::tr("pause.shared.restore_tab","Restore tab")),349,122);
+        button(back,wide(fm::i18n::tr("pause.shared.back","Back")),477,147);
         while(!stopping && IsWindow(game) && IsWindow(panel)){
             MSG msg{};
             while(PeekMessageW(&msg,panel,0,0,PM_REMOVE)){

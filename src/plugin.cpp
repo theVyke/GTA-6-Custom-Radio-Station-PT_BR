@@ -31,6 +31,7 @@
 #include "song_hook.hpp"
 #include "station_controls.hpp"
 #include "overlay.hpp"
+#include "i18n.hpp"
 #include "menu_settings.hpp"
 #include "menu_pause_row.hpp"
 #include <shellapi.h>
@@ -137,6 +138,7 @@ void flush_log_to_host()
 constexpr const char* kModVersion = "2.0.4";   // also VERSION and lyrics.cpp's user agent
 
 struct Config {
+    std::string language = "en";     // language=en (default) or pt-BR (loads locales/pt-BR.json)
     bool radio_off_mode = false;     // mode=radio_off
     bool wheel_mode = true;          // mode=wheel: Custom station on the radio wheel
     std::string station_name = "Custom";
@@ -273,6 +275,9 @@ struct Config {
 
 const char kDefaultIni[] =
     "; GTA6 Custom Radio - settings\n"
+    ";\n"
+    "; Menu and HUD language: en (default) or pt-BR (loads locales/pt-BR.json). Restart the game to switch.\n"
+    ";language=en\n"
     ";\n"
     "; Controls preset: where every shortcut comes from (all key_ and pad_ lines below).\n"
     ";   custom     use the key_ / pad_ lines below (the default; the in-game menu edits these)\n"
@@ -816,6 +821,7 @@ Config parse_config(const std::string& text)
         if (parse_binding(c, k, v)) return;
         // (A chain of its own: the one below is as long as the compiler allows.)
         if (k == "PLACE_MUSIC") c.place_music = atoi(v.c_str()) != 0;
+        else if (k == "LANGUAGE") c.language = v;
         else if (k == "PLACE_KEEP") c.place_keep = v;
         else if (k == "CLUB_LIGHTS") c.club_lights = atoi(v.c_str()) != 0;
         else if (k == "SPEECH_HOLD_MS") c.speech_hold_ms = std::clamp(atoi(v.c_str()), 0, 10000);
@@ -2011,26 +2017,35 @@ std::vector<std::string> g_rename_notes;   // folder renames that failed at star
 
 // A station name that also works as a folder name, or why not ("" = fine). Checked when you save it in the menu and
 // again before a folder is renamed.
-std::string station_name_problem(const std::string& name)
+std::string station_name_problem(const std::string& name, bool is_group = false)
 {
-    if (name.empty()) return "Enter a station name.";
+    if (name.empty())
+        return is_group ? fm::i18n::tr("stations.err.enter_group_name", "Enter a group name.")
+                        : fm::i18n::tr("stations.err.enter_station_name", "Enter a station name.");
     size_t chars = 0;
     for (unsigned char c : name) chars += (c & 0xC0) != 0x80;
-    if (chars > 40) return "Keep the name to 40 characters or fewer.";
+    if (chars > 40) return fm::i18n::tr("stations.err.max_40_chars", "Keep the name to 40 characters or fewer.");
     std::string bad;
     for (unsigned char c : name) {
-        if (c < 0x20) return "Station names can't contain control characters.";
+        if (c < 0x20)
+            return is_group ? fm::i18n::tr("stations.err.control_chars_group", "Group names can't contain control characters.")
+                            : fm::i18n::tr("stations.err.control_chars_station", "Station names can't contain control characters.");
         if (strchr("<>:\"/\\|?*", c) && bad.find((char)c) == std::string::npos) { if (!bad.empty()) bad += ' '; bad += (char)c; }
     }
-    if (!bad.empty()) return "Station names can't contain " + bad + ". Remove them and save again.";
-    if (name.back() == '.' || name.back() == ' ') return "A station name can't end with a dot or a space.";
+    if (!bad.empty())
+        return is_group
+            ? fm::i18n::tr_fmt("stations.err.invalid_chars_group", "Group names can't contain {chars}. Remove them and save again.", {{"chars", bad}})
+            : fm::i18n::tr_fmt("stations.err.invalid_chars_station", "Station names can't contain {chars}. Remove them and save again.", {{"chars", bad}});
+    if (name.back() == '.' || name.back() == ' ')
+        return is_group ? fm::i18n::tr("stations.err.trailing_dot_space_group", "A group name can't end with a dot or a space.")
+                        : fm::i18n::tr("stations.err.trailing_dot_space_station", "A station name can't end with a dot or a space.");
     std::string up;
     for (char c : name.substr(0, name.find('.'))) up += (char)toupper((unsigned char)c);
     while (!up.empty() && up.back() == ' ') up.pop_back();
     static const char* const kReserved[] = {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
                                             "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};
     for (const char* r : kReserved)
-        if (up == r) return "Windows keeps the name " + std::string(r) + " for itself. Choose another name.";
+        if (up == r) return fm::i18n::tr_fmt("stations.err.reserved_windows_name", "Windows keeps the name {name} for itself. Choose another name.", {{"name", r}});
     return "";
 }
 bool same_name(const std::string& a, const std::string& b) { return _wcsicmp(widen(a).c_str(), widen(b).c_str()) == 0; }
@@ -2068,9 +2083,12 @@ void rename_station_folders(const std::wstring& root)
         const std::wstring to = root + L"\\" + buf;
         const bool case_only = _wcsicmp(buf, n.c_str()) == 0;
         if (!case_only && GetFileAttributesW(to.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            g_rename_notes.push_back("Couldn't rename the folder " + narrow(n) + " to " + name +
-                                     ": another folder already has that name. Rename or move one of them.");
-            logf("stations: %s", g_rename_notes.back().c_str());
+            const std::string from_name = narrow(n);
+            g_rename_notes.push_back(fm::i18n::tr_fmt("stations.startup.rename_exists",
+                "Couldn't rename the folder {from} to {to}: another folder already has that name. Rename or move one of them.",
+                {{"from", from_name}, {"to", name}}));
+            logf("stations: Couldn't rename the folder %s to %s: another folder already has that name. Rename or move one of them.",
+                 from_name.c_str(), name.c_str());
             continue;
         }
         if (MoveFileExW(from.c_str(), to.c_str(), 0)) {
@@ -2078,11 +2096,17 @@ void rename_station_folders(const std::wstring& root)
             logf("stations: folder %s renamed to %s (as the station's name)", narrow(n).c_str(), name.c_str());
         } else {
             const DWORD e = GetLastError();
-            g_rename_notes.push_back("Couldn't rename the folder " + narrow(n) + " to " + name +
-                                     (e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED
-                                          ? " (it's open somewhere). It will try again next time."
-                                          : ". It will try again next time."));
-            logf("stations: %s (error %lu)", g_rename_notes.back().c_str(), e);
+            const std::string from_name = narrow(n);
+            const bool busy = (e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED);
+            g_rename_notes.push_back(busy
+                ? fm::i18n::tr_fmt("stations.startup.rename_busy",
+                      "Couldn't rename the folder {from} to {to} (it's open somewhere). It will try again next time.",
+                      {{"from", from_name}, {"to", name}})
+                : fm::i18n::tr_fmt("stations.startup.rename_retry",
+                      "Couldn't rename the folder {from} to {to}. It will try again next time.",
+                      {{"from", from_name}, {"to", name}}));
+            logf("stations: Couldn't rename the folder %s to %s%s (error %lu)", from_name.c_str(), name.c_str(),
+                 busy ? " (it's open somewhere). It will try again next time." : ". It will try again next time.", e);
         }
     }
 }
@@ -2119,17 +2143,30 @@ void move_group_folders(const std::wstring& root)
         if (to == L"-") to.clear();
         auto done = [](const std::wstring& dir) { WritePrivateProfileStringW(L"station", L"move_to_group", nullptr, (dir + L"\\station.ini").c_str()); };
         const std::string what = narrow(f.leaf), where = to.empty() ? " out of the group " + narrow(f.group) : " into the group " + narrow(to);
+        const std::string grp_name = to.empty() ? narrow(f.group) : narrow(to);
         if (_wcsicmp(to.c_str(), f.group.c_str()) == 0) { done(f.dir); continue; }
         if (!to.empty() && !is_group(to)) {
-            g_rename_notes.push_back("Couldn't move " + what + where + ": that group's folder is gone.");
-            logf("stations: %s", g_rename_notes.back().c_str());
+            g_rename_notes.push_back(to.empty()
+                ? fm::i18n::tr_fmt("stations.startup.move_out_group_gone",
+                      "Couldn't move {folder} out of the group {group}: that group's folder is gone.",
+                      {{"folder", what}, {"group", grp_name}})
+                : fm::i18n::tr_fmt("stations.startup.move_in_group_gone",
+                      "Couldn't move {folder} into the group {group}: that group's folder is gone.",
+                      {{"folder", what}, {"group", grp_name}}));
+            logf("stations: Couldn't move %s%s: that group's folder is gone.", what.c_str(), where.c_str());
             done(f.dir);
             continue;
         }
         const std::wstring dest = (to.empty() ? root : root + L"\\" + to) + L"\\" + f.leaf;
         if (GetFileAttributesW(dest.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            g_rename_notes.push_back("Couldn't move " + what + where + ": a folder there already has that name. Rename one of them.");
-            logf("stations: %s", g_rename_notes.back().c_str());
+            g_rename_notes.push_back(to.empty()
+                ? fm::i18n::tr_fmt("stations.startup.move_out_exists",
+                      "Couldn't move {folder} out of the group {group}: a folder there already has that name. Rename one of them.",
+                      {{"folder", what}, {"group", grp_name}})
+                : fm::i18n::tr_fmt("stations.startup.move_in_exists",
+                      "Couldn't move {folder} into the group {group}: a folder there already has that name. Rename one of them.",
+                      {{"folder", what}, {"group", grp_name}}));
+            logf("stations: Couldn't move %s%s: a folder there already has that name. Rename one of them.", what.c_str(), where.c_str());
             continue;
         }
         if (MoveFileExW(f.dir.c_str(), dest.c_str(), 0)) {
@@ -2137,10 +2174,22 @@ void move_group_folders(const std::wstring& root)
             logf("stations: folder %s moved%s (asked for on its page)", what.c_str(), where.c_str());
         } else {
             const DWORD e = GetLastError();
-            g_rename_notes.push_back("Couldn't move " + what + where +
-                                     (e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED ? " (it's open somewhere)." : ".") +
-                                     " It will try again next time.");
-            logf("stations: %s (error %lu)", g_rename_notes.back().c_str(), e);
+            const bool busy = (e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED);
+            g_rename_notes.push_back(to.empty()
+                ? (busy ? fm::i18n::tr_fmt("stations.startup.move_out_busy",
+                              "Couldn't move {folder} out of the group {group} (it's open somewhere). It will try again next time.",
+                              {{"folder", what}, {"group", grp_name}})
+                        : fm::i18n::tr_fmt("stations.startup.move_out_retry",
+                              "Couldn't move {folder} out of the group {group}. It will try again next time.",
+                              {{"folder", what}, {"group", grp_name}}))
+                : (busy ? fm::i18n::tr_fmt("stations.startup.move_in_busy",
+                              "Couldn't move {folder} into the group {group} (it's open somewhere). It will try again next time.",
+                              {{"folder", what}, {"group", grp_name}})
+                        : fm::i18n::tr_fmt("stations.startup.move_in_retry",
+                              "Couldn't move {folder} into the group {group}. It will try again next time.",
+                              {{"folder", what}, {"group", grp_name}})));
+            logf("stations: Couldn't move %s%s%s It will try again next time. (error %lu)",
+                 what.c_str(), where.c_str(), busy ? " (it's open somewhere)." : ".", e);
         }
     }
 }
@@ -2605,10 +2654,11 @@ void toggle_repeat(const char* how)
         e.set_repeat(on);
     }
     logf("custom-radio: repeat %s (%d time(s), 0 = until stopped; %s)", on ? "on for this song" : "off", n, how);
-    note(!on ? "Repeat off"
-             : n == 0 ? "Repeating this song"
-             : n == 1 ? "This song plays once more"
-                      : "This song plays " + std::to_string(n) + " more times");
+    note(!on ? fm::i18n::tr("hud.note.repeat.off", "Repeat off")
+             : n == 0 ? fm::i18n::tr("hud.note.repeat.zero", "Repeating this song")
+             : n == 1 ? fm::i18n::tr("hud.note.repeat.one", "This song plays once more")
+                      : fm::i18n::tr_plural("hud.note.repeat", n,
+                            "This song plays once more", "This song plays {count} more times"));
 }
 
 // Prefer provider identity. Older state files have only a name and index; keep
@@ -2777,31 +2827,31 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
         return names;
     };
     if(custom){
-        bind("Play / pause",g_cfg.key_pause,pad_name(g_cfg.pad_pause));
+        bind(fm::i18n::tr("hud.action.play_pause", "Play / pause"),g_cfg.key_pause,pad_name(g_cfg.pad_pause));
         if(g_cfg.pad_wheel_pause && g_cfg.pad_wheel_pause!=g_cfg.pad_pause)
-            bind(pause_shares_repeat()?std::string("Play / pause"):fm::hold_label("Play / pause",g_cfg.pause_hold_seconds),
+            bind(pause_shares_repeat()?fm::i18n::tr("hud.action.play_pause", "Play / pause"):fm::hold_label(fm::i18n::tr("hud.action.play_pause", "Play / pause").c_str(),g_cfg.pause_hold_seconds),
                  0,pad_name(g_cfg.pad_wheel_pause));
         if(g_cfg.pad_wheel_hold_repeat)
-            bind(fm::hold_label("Repeat song",g_cfg.repeat_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_repeat));
-        bind("Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
-        bind("Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
-        bind("Seek forward",g_cfg.key_scrub_fwd,xbox_names()?"RT":"R2");
-        bind("Seek back",g_cfg.key_scrub_back,xbox_names()?"LT":"L2");
+            bind(fm::hold_label(fm::i18n::tr("hud.action.repeat_song", "Repeat song").c_str(),g_cfg.repeat_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_repeat));
+        bind(fm::i18n::tr("hud.action.next_song", "Next song"),g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
+        bind(fm::i18n::tr("hud.action.prev_song", "Previous song"),g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
+        bind(fm::i18n::tr("hud.action.seek_forward", "Seek forward"),g_cfg.key_scrub_fwd,xbox_names()?"RT":"R2");
+        bind(fm::i18n::tr("hud.action.seek_back", "Seek back"),g_cfg.key_scrub_back,xbox_names()?"LT":"L2");
     }
     const bool wheel=g_cfg.wheel_volume;
-    bind("Volume up",custom?g_cfg.key_vol_up:0,either(wheel?g_cfg.pad_wheel_vol_up:0,custom?g_cfg.pad_vol_up:0));
-    bind("Volume down",custom?g_cfg.key_vol_down:0,either(wheel?g_cfg.pad_wheel_vol_down:0,custom?g_cfg.pad_vol_down:0));
+    bind(fm::i18n::tr("hud.action.volume_up", "Volume up"),custom?g_cfg.key_vol_up:0,either(wheel?g_cfg.pad_wheel_vol_up:0,custom?g_cfg.pad_vol_up:0));
+    bind(fm::i18n::tr("hud.action.volume_down", "Volume down"),custom?g_cfg.key_vol_down:0,either(wheel?g_cfg.pad_wheel_vol_down:0,custom?g_cfg.pad_vol_down:0));
     if(custom && sources>1){
-        bind("Next source",g_cfg.key_next,either(g_cfg.pad_wheel_source,g_cfg.pad_next));
-        bind("Previous source",g_cfg.key_prev,pad_name(g_cfg.pad_prev));
+        bind(fm::i18n::tr("hud.action.next_source", "Next source"),g_cfg.key_next,either(g_cfg.pad_wheel_source,g_cfg.pad_next));
+        bind(fm::i18n::tr("hud.action.prev_source", "Previous source"),g_cfg.key_prev,pad_name(g_cfg.pad_prev));
         if(g_cfg.pad_wheel_hold_next_source)
-            bind(fm::hold_label("Next source",g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_next_source));
+            bind(fm::hold_label(fm::i18n::tr("hud.action.next_source", "Next source").c_str(),g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_next_source));
         if(g_cfg.pad_wheel_hold_prev_source)
-            bind(fm::hold_label("Previous source",g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_prev_source));
+            bind(fm::hold_label(fm::i18n::tr("hud.action.prev_source", "Previous source").c_str(),g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_prev_source));
     }
-    if(custom)bind("Toggle shuffle",g_cfg.key_shuffle,pad_name(g_cfg.pad_shuffle));
-    if(custom && (g_cfg.key_repeat || g_cfg.pad_repeat))bind("Repeat song",g_cfg.key_repeat,pad_name(g_cfg.pad_repeat));
-    if(!g_cfg.radio_off_mode)bind("Toggle Custom Radio",g_cfg.key_toggle,pad_name(g_cfg.pad_toggle));
+    if(custom)bind(fm::i18n::tr("hud.action.toggle_shuffle", "Toggle shuffle"),g_cfg.key_shuffle,pad_name(g_cfg.pad_shuffle));
+    if(custom && (g_cfg.key_repeat || g_cfg.pad_repeat))bind(fm::i18n::tr("hud.action.repeat_song", "Repeat song"),g_cfg.key_repeat,pad_name(g_cfg.pad_repeat));
+    if(!g_cfg.radio_off_mode)bind(fm::i18n::tr("hud.action.toggle_custom", "Toggle Custom Radio"),g_cfg.key_toggle,pad_name(g_cfg.pad_toggle));
     return c;
 }
 bool g_engine_started = false;
@@ -3209,7 +3259,10 @@ void take_added_youtube()
         source_ids[i]=youtube_id(a.url);
         g_yt_station[a.url] = i;
         g_engine.set_tracks(i, std::move(a.tracks));
-        note("Added to Custom: " + narrow(s.name) + " (" + std::to_string(n) + (n == 1 ? " song)" : " songs)"));
+        note(fm::i18n::tr_plural("hud.note.added_to_custom", static_cast<long long>(n),
+                 "Added to Custom: {name} ({count} song)",
+                 "Added to Custom: {name} ({count} songs)",
+                 {{"name", narrow(s.name)}}));
     }
 }
 
@@ -3397,70 +3450,105 @@ static int member_volume(int x, int m)
 static std::vector<fm::menu::StationRow> menu_stations()
 {
     std::vector<fm::menu::StationRow> out;
+    auto place_line = [](size_t idx) {
+        const std::string p = std::to_string(idx + 1);
+        return idx == 0
+            ? fm::i18n::tr_fmt("stations.meta.place_first", "Place on the radio wheel: {place} (right after Custom)", {{"place", p}})
+            : fm::i18n::tr_fmt("stations.meta.place_other", "Place on the radio wheel: {place}", {{"place", p}});
+    };
     for (size_t i = 0; i < g_extras.size(); ++i) {
         const ExtraStation& s = g_extras[i];
         std::string what, tag;   // tag: what plays, when the name doesn't say it
         if (!s.members.empty()) {
-            const std::string count = std::to_string(s.members.size()) + (s.members.size() == 1 ? " station" : " stations");
-            what = "A group of " + count + ":";
+            what = fm::i18n::tr_plural("stations.meta.group_header", static_cast<long long>(s.members.size()),
+                "A group of {count} station:", "A group of {count} stations:");
             for (const auto& m : s.members) {
                 const size_t c = m.dir.find_last_of(L"\\/");
                 what += "\n- " + m.name + " (stations\\" + narrow(c == std::wstring::npos ? m.dir : m.dir.substr(c + 1)) + ")";
             }
-            what += "\n\nWhile it plays, the source button switches between them. To add a station or take one out, set "
-                    "Group on that station's page.\n\nFolder: stations\\" + narrow(folder_name(s.dir));
-            what += "\n\nPlace on the radio wheel: " + std::to_string(i + 1) + (i ? "" : " (right after Custom)");
-            what += s.logo.empty() ? "\nLogo: Custom's (put a logo.png in the group's folder)"
-                  : s.logo.rfind(s.dir + L"\\logo.", 0) == 0 ? "\nLogo: the group's own"
-                  : "\nLogo: its first station's (put a logo.png in the group's folder for one of its own)";
+            what += "\n\n" + fm::i18n::tr_fmt("stations.meta.group_body",
+                "While it plays, the source button switches between them. To add a station or take one out, set Group on that station's page.\n\nFolder: stations\\{folder}",
+                {{"folder", narrow(folder_name(s.dir))}});
+            what += "\n\n" + place_line(i);
+            what += "\n" + (s.logo.empty()
+                ? fm::i18n::tr("stations.meta.group_logo_custom", "Logo: Custom's (put a logo.png in the group's folder)")
+                : s.logo.rfind(s.dir + L"\\logo.", 0) == 0
+                    ? fm::i18n::tr("stations.meta.group_logo_own", "Logo: the group's own")
+                    : fm::i18n::tr("stations.meta.group_logo_first_member", "Logo: its first station's (put a logo.png in the group's folder for one of its own)"));
             out.push_back({what, s.name, 1});
-            for (const auto& m : s.members)   // same order as station_refs
-                out.push_back({"In the group " + s.name + ": while the group plays, the source button switches to it.\n\nIts place on the "
-                               "wheel and its world radios are the group's.\n\nFolder: stations\\" + narrow(folder_name(s.dir)) + "\\" + narrow(folder_name(m.dir)),
+            for (const auto& m : s.members) {   // same order as station_refs
+                const std::string m_folder = narrow(folder_name(s.dir)) + "\\" + narrow(folder_name(m.dir));
+                out.push_back({fm::i18n::tr_fmt("stations.meta.member_body",
+                                   "In the group {group}: while the group plays, the source button switches to it.\n\nIts place on the wheel and its world radios are the group's.\n\nFolder: stations\\{folder}",
+                                   {{"group", s.name}, {"folder", m_folder}}),
                                m.name, 4,
                                m.source < 0 ? -1 : member_volume(int(i), int(&m - s.members.data()))});
+            }
             continue;
         }
-        if (s.src.media == 1) { what = "Plays Spotify."; tag = "Spotify"; }
-        else if (s.src.media == 2) { what = "Plays Apple Music."; tag = "Apple Music"; }
-        else if (s.src.media == 3) { what = "Plays TIDAL."; tag = "TIDAL"; }
-        else if (s.src.media == 4) { what = "Plays the Media app: whatever app or browser tab Windows lists as playing."; tag = "Media app"; }
-        else if (s.src.url.rfind("plex:", 0) == 0) { what = "Plays from Plex: " + s.src.url.substr(5); tag = "Plex"; }
+        if (s.src.media == 1) { what = fm::i18n::tr("stations.meta.plays_spotify", "Plays Spotify."); tag = "Spotify"; }
+        else if (s.src.media == 2) { what = fm::i18n::tr("stations.meta.plays_apple", "Plays Apple Music."); tag = "Apple Music"; }
+        else if (s.src.media == 3) { what = fm::i18n::tr("stations.meta.plays_tidal", "Plays TIDAL."); tag = "TIDAL"; }
+        else if (s.src.media == 4) {
+            what = fm::i18n::tr("stations.meta.plays_media_app", "Plays the Media app: whatever app or browser tab Windows lists as playing.");
+            tag = fm::i18n::tr("stations.meta.tag_media_app", "Media app");
+        }
+        else if (s.src.url.rfind("plex:", 0) == 0) {
+            what = fm::i18n::tr_fmt("stations.meta.plays_plex", "Plays from Plex: {source}", {{"source", s.src.url.substr(5)}});
+            tag = "Plex";
+        }
         else if (s.src.url.rfind("subsonic:", 0) == 0) {
-            what = "Plays from Subsonic: " + (s.src.url.rfind("subsonic:name:", 0) == 0 ? s.src.url.substr(14) : s.name);
+            const std::string sub_src = s.src.url.rfind("subsonic:name:", 0) == 0 ? s.src.url.substr(14) : s.name;
+            what = fm::i18n::tr_fmt("stations.meta.plays_subsonic", "Plays from Subsonic: {source}", {{"source", sub_src}});
             tag = "Subsonic";
         }
-        else if (s.src.youtube) { what = "Plays a YouTube link:\n" + s.src.url; tag = "YouTube"; }
-        else if (!s.src.url.empty()) { what = "Plays an internet radio stream:\n" + s.src.url; tag = "Internet radio"; }
-        else if (g_xeng[i]) what = "Plays the songs in its folder.";
-        else { what = "No songs in its folder yet: plays Custom's music. Add songs and restart the game."; tag = "no songs yet"; }
+        else if (s.src.youtube) {
+            what = fm::i18n::tr_fmt("stations.meta.plays_youtube", "Plays a YouTube link:\n{url}", {{"url", s.src.url}});
+            tag = "YouTube";
+        }
+        else if (!s.src.url.empty()) {
+            what = fm::i18n::tr_fmt("stations.meta.plays_stream", "Plays an internet radio stream:\n{url}", {{"url", s.src.url}});
+            tag = fm::i18n::tr("stations.meta.tag_stream", "Internet radio");
+        }
+        else if (g_xeng[i]) what = fm::i18n::tr("stations.meta.plays_folder", "Plays the songs in its folder.");
+        else {
+            what = fm::i18n::tr("stations.meta.plays_empty_folder", "No songs in its folder yet: plays Custom's music. Add songs and restart the game.");
+            tag = fm::i18n::tr("stations.meta.tag_no_songs", "no songs yet");
+        }
         const size_t cut = s.dir.find_last_of(L"\\/");
-        const std::wstring folder = cut == std::wstring::npos ? s.dir : s.dir.substr(cut + 1);
-        what += "\n\nFolder: stations\\" + narrow(folder) + (s.rename_to.empty() ? std::string() : " (becomes " + s.rename_to + " at the next start)") +
-                "\nNumber: " + std::to_string(s.id) + "\nPlace on the radio wheel: " + std::to_string(i + 1) + (i ? "" : " (right after Custom)");
-        what += s.logo.empty() ? "\nLogo: Custom's (put a logo.png in its folder)" : "\nLogo: its own";
-        if (s.is_auto) what += "\nMade for you from a source you turned on.";
+        const std::string folder = narrow(cut == std::wstring::npos ? s.dir : s.dir.substr(cut + 1));
+        what += "\n\n" + (s.rename_to.empty()
+            ? fm::i18n::tr_fmt("stations.meta.folder_line", "Folder: stations\\{folder}", {{"folder", folder}})
+            : fm::i18n::tr_fmt("stations.meta.folder_renames_next_start", "Folder: stations\\{folder} (becomes {next} at the next start)",
+                               {{"folder", folder}, {"next", s.rename_to}})) +
+                "\n" + fm::i18n::tr_fmt("stations.meta.number_line", "Number: {id}", {{"id", std::to_string(s.id)}}) +
+                "\n" + place_line(i);
+        what += "\n" + (s.logo.empty()
+            ? fm::i18n::tr("stations.meta.logo_custom", "Logo: Custom's (put a logo.png in its folder)")
+            : fm::i18n::tr("stations.meta.logo_own", "Logo: its own"));
+        if (s.is_auto) what += "\n" + fm::i18n::tr("stations.meta.made_from_source", "Made for you from a source you turned on.");
         out.push_back({what, s.name + (tag.empty() || same_name(tag, s.name) ? std::string() : " (" + tag + ")"), 1, g_xeng[i] ? station_volume(int(i)) : -1});
     }
     for (const auto& [name, dir] : g_hidden) {
         const size_t cut = dir.find_last_of(L"\\/");
-        out.push_back({"Hidden: not on the radio wheel or in the world. Its folder, music and settings are kept.\n\nTo bring it back, select it, "
-                         "turn on Show on the radio wheel and restart the game.\n\nFolder: stations\\" +
-                         narrow(cut == std::wstring::npos ? dir : dir.substr(cut + 1)),
-                         name + " (hidden)", 2});
+        const std::string folder = narrow(cut == std::wstring::npos ? dir : dir.substr(cut + 1));
+        out.push_back({fm::i18n::tr_fmt("stations.meta.hidden_help",
+                           "Hidden: not on the radio wheel or in the world. Its folder, music and settings are kept.\n\nTo bring it back, select it, turn on Show on the radio wheel and restart the game.\n\nFolder: stations\\{folder}",
+                           {{"folder", folder}}),
+                       fm::i18n::tr_fmt("stations.meta.hidden_row", "{name} (hidden)", {{"name", name}}), 2});
     }
     for (const auto& [name, dir] : g_left_out) {
         const size_t cut = dir.find_last_of(L"\\/");
-        out.push_back({"Not on the wheel or in the world: the game's radio wheel has room for " + std::to_string(fm::wheel_station_room()) +
-                         " stations of your own, and this one comes after those (by position, then number).\n\nHide another station, "
-                         "give this one a lower position, or move out another station's "
-                         "folder, then restart the game.\n\nFolder: stations\\" +
-                         narrow(cut == std::wstring::npos ? dir : dir.substr(cut + 1)),
-                         name + " (no room)", 3});
+        const std::string folder = narrow(cut == std::wstring::npos ? dir : dir.substr(cut + 1));
+        out.push_back({fm::i18n::tr_fmt("stations.meta.no_room_help",
+                           "Not on the wheel or in the world: the game's radio wheel has room for {room} stations of your own, and this one comes after those (by position, then number).\n\nHide another station, give this one a lower position, or move out another station's folder, then restart the game.\n\nFolder: stations\\{folder}",
+                           {{"room", std::to_string(fm::wheel_station_room())}, {"folder", folder}}),
+                       fm::i18n::tr_fmt("stations.meta.no_room_row", "{name} (no room)", {{"name", name}}), 3});
     }
     if (g_started_separate && g_extras.empty())
-        out.push_back({"In Sources, turn on Spotify, Apple Music or TIDAL or add a YouTube link, or make a folder in the stations folder, "
-                         "then restart the game.", "No stations of your own yet", 0});
+        out.push_back({fm::i18n::tr("stations.meta.empty_help",
+                           "In Sources, turn on Spotify, Apple Music or TIDAL or add a YouTube link, or make a folder in the stations folder, then restart the game."),
+                       fm::i18n::tr("stations.meta.empty_title", "No stations of your own yet"), 0});
     return out;
 }
 // What each line of the Stations page is, in menu_stations' order. kind: 0 = a line that is no station, 1 = on
@@ -3508,21 +3596,32 @@ static std::map<std::string, std::string> menu_stations_info()
     int pending = 0;
     std::string changes;
     auto add = [&](const std::string& text) { ++pending; changes += "\n- " + text; };
-    if (separate != g_started_separate) add(separate ? "Multiple stations turns on" : "Multiple stations turns off");
+    if (separate != g_started_separate)
+        add(separate ? fm::i18n::tr("stations.change.multiple_on", "Multiple stations turns on")
+                     : fm::i18n::tr("stations.change.multiple_off", "Multiple stations turns off"));
     if (separate && g_started_separate)
         for (const StationRef& r : station_refs()) {
             const auto was = g_start_wheel.find(r.dir);
             if (r.kind == 1 || r.kind == 4) {   // a move into or out of a group, asked for on its page
                 wchar_t to[256] = {};
                 GetPrivateProfileStringW(L"station", L"move_to_group", L"", to, 256, (r.dir + L"\\station.ini").c_str());
-                if (*to) add(r.name + (std::wstring(to) == L"-" ? std::string(" leaves its group") : " moves to the group " + group_display(to)));
+                if (*to)
+                    add(std::wstring(to) == L"-"
+                        ? fm::i18n::tr_fmt("stations.change.leaves_group", "{name} leaves its group", {{"name", r.name}})
+                        : fm::i18n::tr_fmt("stations.change.moves_to_group", "{name} moves to the group {group}",
+                                           {{"name", r.name}, {"group", group_display(to)}}));
             }
             if (r.kind == 0 || r.kind == 4 || was == g_start_wheel.end()) continue;
             const std::wstring ini = ini_of(r.dir);
             const bool on = GetPrivateProfileIntW(L"station", L"on_wheel", 1, ini.c_str()) != 0;
             const int pos = std::clamp((int)GetPrivateProfileIntW(L"station", L"position", 0, ini.c_str()), 0, 999);
-            if (on != was->second.first) add(r.name + (on ? " comes back on the wheel" : " leaves the wheel"));
-            else if (on && pos != was->second.second) add(r.name + (pos ? " moves to position " + std::to_string(pos) : std::string(" gets an automatic position")));
+            if (on != was->second.first)
+                add(on ? fm::i18n::tr_fmt("stations.change.back_on_wheel", "{name} comes back on the wheel", {{"name", r.name}})
+                       : fm::i18n::tr_fmt("stations.change.leaves_wheel", "{name} leaves the wheel", {{"name", r.name}}));
+            else if (on && pos != was->second.second)
+                add(pos ? fm::i18n::tr_fmt("stations.change.moves_position", "{name} moves to position {pos}",
+                                           {{"name", r.name}, {"pos", std::to_string(pos)}})
+                        : fm::i18n::tr_fmt("stations.change.auto_position", "{name} gets an automatic position", {{"name", r.name}}));
         }
     m["started"] = g_started_separate ? "1" : "0";
     m["used"] = std::to_string(g_extras.size());
@@ -3534,9 +3633,10 @@ static std::map<std::string, std::string> menu_stations_info()
 static std::string menu_station_open(int ix)
 {
     const StationRef r = station_ref(ix);
-    if (r.kind == 0) return "This station is gone. Reopen the list.";
+    if (r.kind == 0) return fm::i18n::tr("stations.msg.gone_reopen", "This station is gone. Reopen the list.");
     const auto result = ShellExecuteW(nullptr, L"open", r.dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    return (INT_PTR)result > 32 ? "Opened the station's folder." : "Could not open the station's folder.";
+    return (INT_PTR)result > 32 ? fm::i18n::tr("stations.msg.folder_opened", "Opened the station's folder.")
+                                : fm::i18n::tr("stations.msg.folder_open_error", "Could not open the station's folder.");
 }
 // The wheel settings every station of yours has (also hidden ones and those with no room), read from its station.ini.
 static void station_wheel_settings(const StationRef& r, std::map<std::string, std::string>& m)
@@ -3587,43 +3687,46 @@ static std::vector<std::pair<std::string, std::string>> menu_groups()
 static std::string menu_group_new(const std::string& typed)
 {
     const std::string name = trim(typed);
-    std::string problem = station_name_problem(name);
-    if (!problem.empty()) {
-        static const std::pair<std::string, std::string> words[] = {
-            {"Enter a station name.", "Enter a group name."}, {"Station names", "Group names"}, {"A station name", "A group name"}};
-        for (const auto& [from, to] : words)
-            if (const size_t at = problem.find(from); at != std::string::npos) problem.replace(at, from.size(), to);
-        return problem;
-    }
+    std::string problem = station_name_problem(name, true);
+    if (!problem.empty()) return problem;
     const std::wstring root = g_dir + L"\\stations", dir = root + L"\\" + widen(name);
     CreateDirectoryW(root.c_str(), nullptr);
     if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES)
-        return "There is already a folder called " + name + " in the stations folder. Choose another name.";
-    if (!CreateDirectoryW(dir.c_str(), nullptr)) return "Could not make the group's folder.";
+        return fm::i18n::tr_fmt("stations.groups.folder_exists",
+            "There is already a folder called {name} in the stations folder. Choose another name.", {{"name", name}});
+    if (!CreateDirectoryW(dir.c_str(), nullptr))
+        return fm::i18n::tr("stations.groups.mkdir_error", "Could not make the group's folder.");
     if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), (dir + L"\\group.ini").c_str())) {
         RemoveDirectoryW(dir.c_str());
-        return "Could not make the group's group.ini.";
+        return fm::i18n::tr("stations.groups.ini_error", "Could not make the group's group.ini.");
     }
     logf("stations: new group \"%s\" made from the menu (folder stations\\%s)", name.c_str(), name.c_str());
-    return "Made the group " + name + ". Now set Group on its stations' pages and restart the game.";
+    return fm::i18n::tr_fmt("stations.groups.made_msg",
+        "Made the group {name}. Now set Group on its stations' pages and restart the game.", {{"name", name}});
 }
 // Where a station's folder goes at the next start: into the group folder `to`, or out of its group ("").
 static std::string station_group_set(const StationRef& r, const std::string& to)
 {
     const std::string at = r.kind == 4 ? narrow(folder_name(g_extras[r.x].dir)) : std::string();
     if (!to.empty() && GetFileAttributesW((g_dir + L"\\stations\\" + widen(to) + L"\\group.ini").c_str()) == INVALID_FILE_ATTRIBUTES)
-        return "That group's folder is gone. Reopen the menu.";
+        return fm::i18n::tr("stations.msg.group_folder_gone", "That group's folder is gone. Reopen the menu.");
     const bool same = _stricmp(to.c_str(), at.c_str()) == 0;
     const std::wstring value = to.empty() ? std::wstring(L"-") : widen(to);
     if (!WritePrivateProfileStringW(L"station", L"move_to_group", same ? nullptr : value.c_str(), (r.dir + L"\\station.ini").c_str()))
-        return "Could not save.";
+        return fm::i18n::tr("stations.msg.save_error", "Could not save.");
     if (same) {
         logf("stations: %s stays %s", r.name.c_str(), at.empty() ? "on its own" : ("in the group " + at).c_str());
-        return "No change: it stays where it is.";
+        return fm::i18n::tr("stations.msg.group_no_change", "No change: it stays where it is.");
     }
     const std::string where = to.empty() ? "leaves the group " + group_display(widen(at)) : "moves to the group " + group_display(widen(to));
     logf("stations: %s %s at the next start", r.name.c_str(), where.c_str());
-    return r.name + " " + where + " the next time the game starts.";
+    return to.empty()
+        ? fm::i18n::tr_fmt("stations.msg.leaves_group_next_start",
+              "{name} leaves the group {group} the next time the game starts.",
+              {{"name", r.name}, {"group", group_display(widen(at))}})
+        : fm::i18n::tr_fmt("stations.msg.moves_group_next_start",
+              "{name} moves to the group {group} the next time the game starts.",
+              {{"name", r.name}, {"group", group_display(widen(to))}});
 }
 // D2: a station of your own's settings for the Stations page (ix = its line there).
 static std::map<std::string, std::string> menu_station_get(int ix)
@@ -3676,93 +3779,112 @@ static std::string member_set(const StationRef& r, const std::string& key, const
     const std::wstring ini = s.dir + L"\\station.ini";
     if (key == "name") {
         const std::string name = trim(value);
-        if (name.empty()) return "Enter a station name.";
-        if (name == s.name) return "No changes.";
+        if (name.empty()) return fm::i18n::tr("stations.err.enter_station_name", "Enter a station name.");
+        if (name == s.name) return fm::i18n::tr("common.no_changes", "No changes.");
         if (const std::string problem = station_name_problem(name); !problem.empty()) return problem;
         for (const auto& other : g.members)
-            if (&other != &s && same_name(name, other.name)) return "Another station in this group is already called " + other.name + ". Choose another name.";
-        if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), ini.c_str())) return "Could not save the name.";
+            if (&other != &s && same_name(name, other.name))
+                return fm::i18n::tr_fmt("stations.err.member_duplicate",
+                    "Another station in this group is already called {name}. Choose another name.", {{"name", other.name}});
+        if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_name_error", "Could not save the name.");
         logf("stations: \"%s\" in %s renamed \"%s\"", s.name.c_str(), g.name.c_str(), name.c_str());
         s.name = name;
-        return "Saved.";
+        return fm::i18n::tr("common.saved", "Saved.");
     }
     if (key == "shuffle") {
         s.shuffle = value == "1";
-        if (!WritePrivateProfileStringW(L"station", L"shuffle", s.shuffle ? L"1" : L"0", ini.c_str())) return "Could not save.";
+        if (!WritePrivateProfileStringW(L"station", L"shuffle", s.shuffle ? L"1" : L"0", ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_error", "Could not save.");
         if (e) e->set_source_shuffle(s.source, s.shuffle);
         logf("stations: %s in %s: shuffle %s", s.name.c_str(), g.name.c_str(), s.shuffle ? "on" : "off");
-        return s.shuffle ? "Shuffle on. Starts with the next song." : "Shuffle off. Starts with the next song.";
+        return s.shuffle ? fm::i18n::tr("stations.msg.shuffle_on_next_song", "Shuffle on. Starts with the next song.")
+                         : fm::i18n::tr("stations.msg.shuffle_off_next_song", "Shuffle off. Starts with the next song.");
     }
     if (key == "volume") {
         s.volume = std::clamp(atoi(value.c_str()), 0, 100);
         if (e) e->set_source_volume(s.source, s.volume);
-        if (!WritePrivateProfileStringW(L"station", L"volume", std::to_wstring(s.volume).c_str(), ini.c_str())) return "Could not save.";
+        if (!WritePrivateProfileStringW(L"station", L"volume", std::to_wstring(s.volume).c_str(), ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_error", "Could not save.");
         logf("stations: %s in %s: volume %d", s.name.c_str(), g.name.c_str(), s.volume);
         return "";
     }
-    return "Change this on the group's page.";
+    return fm::i18n::tr("stations.msg.change_on_group_page", "Change this on the group's page.");
 }
 static std::string station_set(const StationRef& r, const std::string& key, const std::string& value)
 {
-    if (r.kind == 0) return "This station is gone. Reopen the list.";
+    if (r.kind == 0) return fm::i18n::tr("stations.msg.gone_reopen", "This station is gone. Reopen the list.");
     if (key == "group" && (r.kind == 4 || (r.kind == 1 && g_extras[r.x].members.empty()))) return station_group_set(r, value);
     if (r.kind == 4) return member_set(r, key, value);
     if (key == "world_genre" || key == "world_share") {   // its place in the world: saved, and used at once
         const std::wstring ini = ini_of(r.dir);
         if (key == "world_genre") {
-            if (!WritePrivateProfileStringW(L"station", L"world_genre", value.empty() ? nullptr : widen(value).c_str(), ini.c_str())) return "Could not save.";
+            if (!WritePrivateProfileStringW(L"station", L"world_genre", value.empty() ? nullptr : widen(value).c_str(), ini.c_str()))
+                return fm::i18n::tr("stations.msg.save_error", "Could not save.");
             if (r.kind == 1) g_extras[r.x].world_genre = value;
         } else {
             const int v = std::clamp(atoi(value.c_str()), -1, 100);
-            if (!WritePrivateProfileStringW(L"station", L"world_share", v < 0 ? nullptr : std::to_wstring(v).c_str(), ini.c_str())) return "Could not save.";
+            if (!WritePrivateProfileStringW(L"station", L"world_share", v < 0 ? nullptr : std::to_wstring(v).c_str(), ini.c_str()))
+                return fm::i18n::tr("stations.msg.save_error", "Could not save.");
             if (r.kind == 1) g_extras[r.x].world_share = v;
         }
         if (r.kind == 1) g_world_dirty = true;   // applied on the next script tick
         logf("stations: %s: %s = %s", r.name.c_str(), key.c_str(), value.empty() ? "(Custom's)" : value.c_str());
-        return r.kind == 1 ? "" : "Saved. Used when the station is on the radio wheel.";
+        return r.kind == 1 ? "" : fm::i18n::tr("stations.msg.world_saved_when_on_wheel", "Saved. Used when the station is on the radio wheel.");
     }
     if (key == "on_wheel" || key == "position") {   // wheel settings: saved now, used at the next game start
         const std::wstring ini = ini_of(r.dir);
         if (key == "on_wheel") {
             const bool on = value == "1";
-            if (!WritePrivateProfileStringW(L"station", L"on_wheel", on ? nullptr : L"0", ini.c_str())) return "Could not save.";
+            if (!WritePrivateProfileStringW(L"station", L"on_wheel", on ? nullptr : L"0", ini.c_str()))
+                return fm::i18n::tr("stations.msg.save_error", "Could not save.");
             logf("stations: %s: %s the wheel from the next game start", r.name.c_str(), on ? "back on" : "off");
             const bool now_on = r.kind != 2;
-            if (on == now_on) return on ? "On the radio wheel." : "Off the radio wheel.";
-            return on ? "Saved. The station comes back on the radio wheel the next time the game starts."
-                      : "Saved. The station leaves the radio wheel the next time the game starts. Its folder, music and settings are kept.";
+            if (on == now_on)
+                return on ? fm::i18n::tr("stations.msg.on_wheel_now", "On the radio wheel.")
+                          : fm::i18n::tr("stations.msg.off_wheel_now", "Off the radio wheel.");
+            return on ? fm::i18n::tr("stations.msg.on_wheel_next_start",
+                            "Saved. The station comes back on the radio wheel the next time the game starts.")
+                      : fm::i18n::tr("stations.msg.off_wheel_next_start",
+                            "Saved. The station leaves the radio wheel the next time the game starts. Its folder, music and settings are kept.");
         }
         const int p = std::clamp(atoi(value.c_str()), 0, 999);
-        if (!WritePrivateProfileStringW(L"station", L"position", p ? std::to_wstring(p).c_str() : nullptr, ini.c_str())) return "Could not save.";
+        if (!WritePrivateProfileStringW(L"station", L"position", p ? std::to_wstring(p).c_str() : nullptr, ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_error", "Could not save.");
         logf("stations: %s: position %d from the next game start", r.name.c_str(), p);
-        return p ? "Saved. The new order shows the next time the game starts." : "Saved: automatic place. Shows the next time the game starts.";
+        return p ? fm::i18n::tr("stations.msg.position_saved", "Saved. The new order shows the next time the game starts.")
+                 : fm::i18n::tr("stations.msg.position_auto_saved", "Saved: automatic place. Shows the next time the game starts.");
     }
-    if (r.kind != 1) return "This station is not on the radio wheel now.";
+    if (r.kind != 1) return fm::i18n::tr("stations.msg.not_on_wheel_now", "This station is not on the radio wheel now.");
     const int i = r.x;
     ExtraStation& s = g_extras[i];
     const std::wstring ini = ini_of(s.dir);
     if (key == "name") {
         const size_t a = value.find_first_not_of(" \t"), b = value.find_last_not_of(" \t");
         const std::string name = a == std::string::npos ? std::string() : value.substr(a, b - a + 1);
-        if (name.empty()) return "Enter a station name.";
-        if (name == s.name) return "No changes.";
+        if (name.empty()) return fm::i18n::tr("stations.err.enter_station_name", "Enter a station name.");
+        if (name == s.name) return fm::i18n::tr("common.no_changes", "No changes.");
         if (const std::string problem = station_name_problem(name); !problem.empty()) return problem;
         // Not taken: by Custom, another station (on the wheel or not), or another folder in stations\.
         const std::wstring own = folder_name(s.dir);
         if (same_name(name, g_cfg.station_name.empty() ? "Custom" : g_cfg.station_name))
-            return "Custom is already called " + name + ". Choose another name.";
+            return fm::i18n::tr_fmt("stations.err.custom_taken", "Custom is already called {name}. Choose another name.", {{"name", name}});
         for (size_t k = 0; k < g_extras.size(); ++k)
-            if ((int)k != i && same_name(name, g_extras[k].name)) return "Another station is already called " + g_extras[k].name + ". Choose another name.";
+            if ((int)k != i && same_name(name, g_extras[k].name))
+                return fm::i18n::tr_fmt("stations.err.station_duplicate", "Another station is already called {name}. Choose another name.", {{"name", g_extras[k].name}});
         for (const auto& lo : g_left_out)
-            if (same_name(name, lo.first)) return "Another station is already called " + lo.first + ". Choose another name.";
+            if (same_name(name, lo.first))
+                return fm::i18n::tr_fmt("stations.err.station_duplicate", "Another station is already called {name}. Choose another name.", {{"name", lo.first}});
         for (const auto& hd : g_hidden)
-            if (same_name(name, hd.first)) return "Another station is already called " + hd.first + ". Choose another name.";
+            if (same_name(name, hd.first))
+                return fm::i18n::tr_fmt("stations.err.station_duplicate", "Another station is already called {name}. Choose another name.", {{"name", hd.first}});
         if (s.is_group) {   // a group: its name in group.ini (its folder keeps its name)
-            if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), ini.c_str())) return "Could not save the name.";
+            if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), ini.c_str()))
+                return fm::i18n::tr("stations.msg.save_name_error", "Could not save the name.");
             logf("stations: group \"%s\" renamed \"%s\"", s.name.c_str(), name.c_str());
             s.name = name;
             fm::text_hook_rename_station(s.hash, name);
-            return "Saved. Reopen the radio wheel to see the new name.";
+            return fm::i18n::tr("stations.msg.saved_reopen_wheel", "Saved. Reopen the radio wheel to see the new name.");
         }
         {
             const std::wstring root = s.dir.substr(0, s.dir.size() - own.size() - 1);
@@ -3777,30 +3899,37 @@ static std::string station_set(const StationRef& r, const std::string& key, cons
                 } while (!taken && FindNextFileW(fh, &fd));
                 FindClose(fh);
             }
-            if (taken) return "Another folder in stations is already called " + name + ". Choose another name.";
+            if (taken)
+                return fm::i18n::tr_fmt("stations.err.folder_duplicate", "Another folder in stations is already called {name}. Choose another name.", {{"name", name}});
         }
-        if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), ini.c_str())) return "Could not save the name.";
+        if (!WritePrivateProfileStringW(L"station", L"name", widen(name).c_str(), ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_name_error", "Could not save the name.");
         const bool move = widen(name) != own;
         WritePrivateProfileStringW(L"station", L"rename_folder", move ? L"1" : nullptr, ini.c_str());
         s.rename_to = move ? name : std::string();
         logf("stations: \"%s\" renamed \"%s\"", s.name.c_str(), name.c_str());
         s.name = name;
         fm::text_hook_rename_station(s.hash, name);
-        return move ? "Saved. Reopen the radio wheel to see the new name. The folder gets the new name the next time the game starts."
-                    : "Saved. Reopen the radio wheel to see the new name.";
+        return move ? fm::i18n::tr("stations.msg.saved_reopen_and_folder",
+                          "Saved. Reopen the radio wheel to see the new name. The folder gets the new name the next time the game starts.")
+                    : fm::i18n::tr("stations.msg.saved_reopen_wheel",
+                          "Saved. Reopen the radio wheel to see the new name.");
     }
     if (key == "shuffle") {
         s.shuffle = value == "1";
-        if (!WritePrivateProfileStringW(L"station", L"shuffle", s.shuffle ? L"1" : L"0", ini.c_str())) return "Could not save.";
+        if (!WritePrivateProfileStringW(L"station", L"shuffle", s.shuffle ? L"1" : L"0", ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_error", "Could not save.");
         if (g_xeng[i]) g_xeng[i]->set_shuffle(s.shuffle != 0);
         logf("stations: %s: shuffle %s", s.name.c_str(), s.shuffle ? "on" : "off");
-        return s.shuffle ? "Shuffle on. Starts with the next song." : "Shuffle off. Starts with the next song.";
+        return s.shuffle ? fm::i18n::tr("stations.msg.shuffle_on_next_song", "Shuffle on. Starts with the next song.")
+                         : fm::i18n::tr("stations.msg.shuffle_off_next_song", "Shuffle off. Starts with the next song.");
     }
     if (key == "volume") {
         const int v = std::clamp(atoi(value.c_str()), 0, 100);
         s.volume = v;
         if (g_xeng[i]) g_xeng[i]->change_volume(v - g_xeng[i]->volume());
-        if (!WritePrivateProfileStringW(L"station", L"volume", std::to_wstring(v).c_str(), ini.c_str())) return "Could not save.";
+        if (!WritePrivateProfileStringW(L"station", L"volume", std::to_wstring(v).c_str(), ini.c_str()))
+            return fm::i18n::tr("stations.msg.save_error", "Could not save.");
         return "";
     }
     return "Unknown setting.";
@@ -5052,15 +5181,19 @@ void VISE_CALL on_tick(void*, double dt)
         o.vol_h = g_cfg.vol_bar_height;
         // A note (e.g. a YouTube link being added) or the source just switched to, whichever is newer.
         if (g_note_ms > g_source_ms) o.source = g_note;
-        else if (const int m = x_here() ? group_member(g_cur_x) : -1; m >= 0) o.source = "Source: " + g_extras[g_cur_x].members[m].name;
-        else o.source = "Source: " + narrow(cur_engine().station_name(cur_engine().station_index()));
+        else if (const int m = x_here() ? group_member(g_cur_x) : -1; m >= 0)
+            o.source = fm::i18n::tr_fmt("hud.source.prefix", "Source: {name}", {{"name", g_extras[g_cur_x].members[m].name}});
+        else
+            o.source = fm::i18n::tr_fmt("hud.source.prefix", "Source: {name}", {{"name", narrow(cur_engine().station_name(cur_engine().station_index()))}});
         o.xbox_names = xbox_names();
         o.game_w = g_game_w;
         o.game_h = g_game_h;
         o.wheel_open = g_cfg.show_controls && input && (wheel_visible || speaker);
         if (o.wheel_open) {
             o.controls = controls_list(our_live(),speaker,cur_engine().visible_count());
-            o.controls_title = (our_live() || speaker) ? "CUSTOM RADIO CONTROLS" : "RADIO CONTROLS";
+            o.controls_title = (our_live() || speaker)
+                ? fm::i18n::tr("hud.controls.custom_title", "CUSTOM RADIO CONTROLS")
+                : fm::i18n::tr("hud.controls.radio_title", "RADIO CONTROLS");
         }
         o.source_ms = std::max(g_source_ms, g_note_ms);
         o.wheel_source=o.source_ms && o.source_ms==menu_source_ms;
@@ -5610,6 +5743,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return VISE_OK;
     }
     g_cfg = load_config(dir + L"\\radio.ini");
+    fm::i18n::init(g_cfg.language, {dir + L"\\locales", mdir + L"\\gta6-custom-radio\\locales"}, &logf, true);
     // Only launch from the normal plugin directory on the supported runner.
     if (g_cfg.wheel_mode && g_cfg.game_sound && g_cfg.soloist_prepare_early &&
         g_cfg.spotify && g_cfg.spotify_player != "browser" &&

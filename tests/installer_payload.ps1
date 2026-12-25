@@ -104,7 +104,8 @@ try {
             if ((Get-Content -LiteralPath "$userDir\$f" -Raw) -cne "keep $f") { throw "Upgrade replaced $f" }
         }
         foreach ($f in 'gta6-custom-radio.asi','gta6-custom-radio\radio-menu-theme\heading.ttf',
-                       'gta6-custom-radio\radio-menu-theme\prompts\xbox-a.png','gta6-custom-radio\fonts\Barlow-SemiBold.ttf') {
+                       'gta6-custom-radio\radio-menu-theme\prompts\xbox-a.png','gta6-custom-radio\fonts\Barlow-SemiBold.ttf',
+                       'gta6-custom-radio\locales\pt-BR.json') {
             if ((Get-FileHash -LiteralPath "$bin\plugins\$f").Hash -ne (Get-FileHash -LiteralPath "$package\plugins\$f").Hash) {
                 throw "Missing or outdated file after upgrade: $f"
             }
@@ -146,6 +147,14 @@ try {
             if (!(Get-Item -LiteralPath $dest).Length -or
                 (Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $dest).Hash) {
                 throw "Missing or changed font or license: $font"
+            }
+        }
+        foreach ($loc in 'pt-BR.json') {
+            $dest = Join-Path $folder "locales\$loc"
+            $source = Join-Path $package "plugins\$DATA_NAME\locales\$loc"
+            if (!(Test-Path -LiteralPath $dest -PathType Leaf) -or !(Get-Item -LiteralPath $dest).Length -or
+                (Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $dest).Hash) {
+                throw "Missing or changed locale catalog: $loc"
             }
         }
     }

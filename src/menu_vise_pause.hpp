@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vise.h>
+#include "i18n.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -109,10 +110,8 @@ public:
     Result register_on_tick(bool exit_row=false) {
         if(!pending)return Result::idle;
         pending=false;
-        static constexpr char label[]="Custom Radio Settings";
-        static constexpr char exit_label[]="Exit Game";
-        const vise_str_view_t text = exit_row ? vise_str_view_t{exit_label,sizeof(exit_label)-1}
-                                              : vise_str_view_t{label,sizeof(label)-1};
+        const auto sv = exit_row ? fm::i18n::pause_exit_label() : fm::i18n::pause_row_label();
+        const vise_str_view_t text{sv.data(), sv.size()};
         const Entry entry{sizeof(Entry),0,text,select,command,this};
         vise_handle_t handle{};
         if(ops.add(ctx,&entry,&handle)!=VISE_OK || !handle.id)return Result::failed;

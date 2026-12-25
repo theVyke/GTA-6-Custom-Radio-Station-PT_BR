@@ -45,6 +45,8 @@ With Spotify desktop in wheel mode, open **Playback & volume**. For a powered ra
 
 An optional **Exit Game** pause entry requires `exit_game_menu=1` in radio.ini and a restart. It asks for confirmation. Leave the key unset to keep the standard pause menu.
 
+To change the menu language, set `language=pt-BR` (or `language=en`, the default) in `radio.ini` and restart the game. Translations are loaded once at startup from `locales/<language>.json` inside the radio plugin folder, falling back to English if the catalog or a key is missing.
+
 ## Stations
 
 | Key | Where | Default | What it does |

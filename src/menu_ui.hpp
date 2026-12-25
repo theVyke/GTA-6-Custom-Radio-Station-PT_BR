@@ -1,6 +1,7 @@
 #pragma once
 #include "menu_settings.hpp"
 #include "menu_settings_layout.hpp"
+#include "i18n.hpp"
 #include <functional>
 namespace fm::menu {
 enum class AudioPath { game, starting, fallback, compatibility };
@@ -148,6 +149,45 @@ inline const stock::Tab* stock_tab(std::string_view s) {
 inline std::string short_tab(const std::string &s) {
     auto item=stock_tab(s);
     return item ? std::string(item->title) : s;
+}
+inline std::string localized_tab_title(size_t index) {
+    static constexpr const char* keys[] = {
+        "tabs.playback", "tabs.sources", "tabs.stations", "tabs.world",
+        "tabs.appearance", "tabs.controls", "tabs.advanced"
+    };
+    if (index < std::size(stock::tabs))
+        return fm::i18n::tr(keys[index], stock::tabs[index].title);
+    return {};
+}
+inline std::string localized_short_tab(std::string_view s) {
+    for (size_t i = 0; i < std::size(stock::tabs); ++i)
+        if (stock::tabs[i].group == s || stock::tabs[i].title == s)
+            return localized_tab_title(i);
+    return std::string(s);
+}
+inline std::string localized_group_title(std::string_view s) {
+    static constexpr const char* keys[] = {
+        "tabs.group.playback", "tabs.group.sources", "tabs.group.stations", "tabs.group.world",
+        "tabs.group.appearance", "tabs.group.controls", "tabs.group.advanced"
+    };
+    for (size_t i = 0; i < std::size(stock::tabs); ++i)
+        if (stock::tabs[i].group == s || stock::tabs[i].title == s)
+            return fm::i18n::tr(keys[i], stock::tabs[i].group);
+    return std::string(s);
+}
+inline std::string field_label(const Field &f) {
+    if (f.key == "@station_name") return fm::i18n::tr("settings.station_name.label", f.label);
+    if (f.key == "@group_name") return fm::i18n::tr("stations.groups.field_label", f.label);
+    return fm::i18n::tr("settings." + f.key + ".label", f.label);
+}
+inline std::string field_description(const Field &f) {
+    if (f.key == "@station_name") return fm::i18n::tr("settings.station_name.description", f.description);
+    if (f.key == "@group_name") return fm::i18n::tr("stations.groups.field_desc", f.description);
+    return fm::i18n::tr("settings." + f.key + ".description", f.description);
+}
+inline std::string field_note(const Field &f) {
+    if (f.note.empty()) return {};
+    return fm::i18n::tr("settings." + f.key + ".note", f.note);
 }
 // Advanced can omit categories. Accumulate only the visible shards.
 // The slot after the last one is the anchor for the right shoulder prompt.

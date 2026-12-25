@@ -75,7 +75,7 @@ void paint(const View &v,Box box,Text text,Motion motion={},Thumb tween=nullptr,
     };
     // The first operation is the full-screen backdrop; its low byte is entrance brightness.
     shape({panel_x,panel_y,panel_w,panel_h},(gradient[3]&0xffffff00u)|unsigned(fade*255.f+.5f));
-    label(list_x,title_y,v.tabs.empty() ? short_text(v.title,48) : v.advanced_scope ? "Advanced settings" : "Custom Radio Settings",ink,Face::heading);
+    label(list_x,title_y,v.tabs.empty() ? short_text(localized_group_title(v.title),48) : v.advanced_scope ? fm::i18n::tr("tabs.group.advanced","Advanced settings") : fm::i18n::tr("pause.radio.heading","Custom Radio Settings"),ink,Face::heading);
     const auto pad=v.xbox ? Face::prompt_xbox : Face::prompt_ps;
     if (!v.tabs.empty()) {
         constexpr float icon_y=tabs_y+(stock::tab_h-stock::prompt)/4320;
@@ -86,34 +86,34 @@ void paint(const View &v,Box box,Text text,Motion motion={},Thumb tween=nullptr,
             const float alpha=active ? 1.f : a.contains(v.mx,v.my) ? stock::off_edge : stock::off_alpha;
             shape(a,tint(stock::fill,a.x+a.w/2,a.y,alpha),active ? Shape::active_tab : Shape::tab);
             // Tab text is anchored at the center, not the left text origin.
-            label(a.x+a.w/2,a.y+a.h/2,short_tab(v.tabs[i]),active ? stock::label_on : stock::label_off,Face::tab);
+            label(a.x+a.w/2,a.y+a.h/2,localized_short_tab(v.tabs[i]),active ? stock::label_on : stock::label_off,Face::tab);
         }
         label(tab_area((int)v.tabs.size(),v.tabs).x,icon_y,v.xbox ? "RB" : "R1",ink,pad);
     }
     label(list_x,.868f,short_text(v.message,100),ink,Face::small);
     label(list_x,.912f,short_text(v.hint,100),muted,Face::small);
-    auto hint_pair=[&](float x,const char *key,const char *control,Face device,const char *action) {
+    auto hint_pair=[&](float x,const char *key,const char *control,Face device,const std::string &action) {
         label(x,hint_y,key,ink,Face::prompt_key);
         label(x+.018f,hint_y+.002f,"/",muted,Face::small);
         label(x+.026f,hint_y,control,ink,device);
         label(x+.047f,hint_y+.002f,action,body,Face::small);
     };
     if (v.recording_controller) {
-        hint_pair(list_x,"Esc","RMB",Face::prompt_key,"Stop recording");
+        hint_pair(list_x,"Esc","RMB",Face::prompt_key,fm::i18n::tr("prompts.stop_recording","Stop recording"));
     } else if (v.recording_key) {
-        hint_pair(list_x,"Esc",v.xbox ? "B" : "Circle",pad,"Stop recording");
+        hint_pair(list_x,"Esc",v.xbox ? "B" : "Circle",pad,fm::i18n::tr("prompts.stop_recording","Stop recording"));
     } else if (v.text_entry) {
-        hint_pair(list_x,"Tab","D-pad",pad,"Move focus");
-        hint_pair(.128f,"Enter",v.xbox ? "A" : "Cross",pad,"Select");
-        hint_pair(.228f,"Esc",v.xbox ? "B" : "Circle",pad,"Cancel");
+        hint_pair(list_x,"Tab","D-pad",pad,fm::i18n::tr("prompts.move_focus","Move focus"));
+        hint_pair(.128f,"Enter",v.xbox ? "A" : "Cross",pad,fm::i18n::tr("prompts.select","Select"));
+        hint_pair(.228f,"Esc",v.xbox ? "B" : "Circle",pad,fm::i18n::tr("prompts.cancel","Cancel"));
     } else {
-        hint_pair(list_x,"WASD","D-pad",pad,"Navigate");
-        hint_pair(.128f,"Enter",v.xbox ? "A" : "Cross",pad,"Select");
-        hint_pair(.228f,"Esc",v.xbox ? "B" : "Circle",pad,"Back");
+        hint_pair(list_x,"WASD","D-pad",pad,fm::i18n::tr("prompts.navigate","Navigate"));
+        hint_pair(.128f,"Enter",v.xbox ? "A" : "Cross",pad,fm::i18n::tr("prompts.select","Select"));
+        hint_pair(.228f,"Esc",v.xbox ? "B" : "Circle",pad,fm::i18n::tr("prompts.back","Back"));
     }
     if (!v.tabs.empty()) {
         label(.322f,hint_y,"Tab",ink,Face::prompt_key);
-        label(.344f,hint_y+.002f,"Switch tabs",body,Face::small);
+        label(.344f,hint_y+.002f,fm::i18n::tr("prompts.switch_tabs","Switch tabs"),body,Face::small);
     }
     if (v.slider_default || v.show_default) {
         const auto a=v.slider_default ? slider_default_button : editor_default_button;
@@ -123,8 +123,9 @@ void paint(const View &v,Box box,Text text,Motion motion={},Thumb tween=nullptr,
             shape({a.x,a.y+a.h-.002f,a.w,.002f},color(accent));
         }
         // In the text editor R types a letter, so show the shortcut only for sliders.
-        if(v.slider_default)hint_pair(a.x+.006f,"R",v.xbox ? "X" : "Square",pad,"Restore default");
-        else label(a.x+.006f,hint_y+.002f,"Restore default",body,Face::small);
+        const auto restore_txt=fm::i18n::tr("prompts.restore_default","Restore default");
+        if(v.slider_default)hint_pair(a.x+.006f,"R",v.xbox ? "X" : "Square",pad,restore_txt);
+        else label(a.x+.006f,hint_y+.002f,restore_txt,body,Face::small);
     }
     const bool picker_value=v.editor && v.value.starts_with("Saved: ");
     if (v.stepper) {
@@ -146,7 +147,7 @@ void paint(const View &v,Box box,Text text,Motion motion={},Thumb tween=nullptr,
     } else if (picker_value) {
         panel_label(list_x,info_heading_y,"Options",Face::heading);
     } else if (!v.tabs.empty()) {
-        panel_label(list_x,info_heading_y,v.services_sections && v.first==0 ? "Library" : v.volume_sections && v.first==0 ? "Volume" : short_tab(v.title),Face::heading);
+        panel_label(list_x,info_heading_y,v.services_sections && v.first==0 ? fm::i18n::tr("sources.section.library","Library") : v.volume_sections && v.first==0 ? "Volume" : localized_short_tab(v.title),Face::heading);
     }
     bool marked_footer=v.footer!=Footer::rows;
     for (size_t i=0;i<v.rows.size();++i) {

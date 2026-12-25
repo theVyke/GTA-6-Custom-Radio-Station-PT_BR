@@ -650,9 +650,22 @@ impl Hosted {
         }
     }
     fn caption(text: &std::ffi::CStr, exit_registered: bool) -> Option<Self> {
-        if text == c"Custom Radio Settings" {
+        Self::caption_with(
+            text,
+            exit_registered,
+            crate::UI_LABELS.radio_row.cstr(),
+            crate::UI_LABELS.exit_row.cstr(),
+        )
+    }
+    fn caption_with(
+        text: &std::ffi::CStr,
+        exit_registered: bool,
+        radio_label: &std::ffi::CStr,
+        exit_label: &std::ffi::CStr,
+    ) -> Option<Self> {
+        if text == radio_label || text == c"Custom Radio Settings" {
             Some(Self::Radio)
-        } else if exit_registered && text == c"Exit Game" {
+        } else if exit_registered && (text == exit_label || text == c"Exit Game") {
             Some(Self::Exit)
         } else {
             None
@@ -1172,7 +1185,7 @@ unsafe fn bind_sidebar(base: usize, after_exit: bool) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn cr_radio_label(hash: u32) -> *const c_char {
     if hash == HASH_RADIO {
-        return c"Custom Radio Settings".as_ptr();
+        return crate::UI_LABELS.radio_row.cstr().as_ptr();
     }
     crate::native_screen::text_for(hash).unwrap_or(std::ptr::null())
 }
@@ -1642,8 +1655,92 @@ pub(crate) mod tests {
         assert_eq!(Hosted::caption(c"Exit Game", true), Some(Hosted::Exit));
         assert_eq!(Hosted::caption(c"Custom Radio Settings", true), Some(Hosted::Radio));
         assert_eq!(Hosted::caption(c"Exit Game Settings", true), None);
+        assert_eq!(
+            Hosted::caption_with(
+                c"Configura\xC3\xA7\xC3\xB5es da r\xC3\xA1dio",
+                true,
+                c"Configura\xC3\xA7\xC3\xB5es da r\xC3\xA1dio",
+                c"Sair do jogo",
+            ),
+            Some(Hosted::Radio)
+        );
+        // English identification remains preserved even while PT-BR labels are active.
+        assert_eq!(
+            Hosted::caption_with(
+                c"Custom Radio Settings",
+                true,
+                c"Configura\xC3\xA7\xC3\xB5es da r\xC3\xA1dio",
+                c"Sair do jogo",
+            ),
+            Some(Hosted::Radio)
+        );
+        assert_eq!(
+            Hosted::caption_with(
+                c"Sair do jogo",
+                true,
+                c"Configura\xC3\xA7\xC3\xB5es da r\xC3\xA1dio",
+                c"Sair do jogo",
+            ),
+            Some(Hosted::Exit)
+        );
+        assert_eq!(
+            Hosted::caption_with(
+                c"Sair do jogo",
+                false,
+                c"Configura\xC3\xA7\xC3\xB5es da r\xC3\xA1dio",
+                c"Sair do jogo",
+            ),
+            None
+        );
+        assert_eq!(
+            Hosted::caption_with(
+                c"Configura\xC3\xA7\xC3\xB5es",
+                true,
+                c"Configura\xC3\xA7\xC3\xB5es da r\xC3\xA1dio",
+                c"Sair do jogo",
+            ),
+            None
+        );
         assert_ne!(Hosted::Exit.widget(), Hosted::Radio.widget());
         assert_ne!(Hosted::Exit.widget(), SETTINGS_WIDGET);
+    }
+    #[test]
+    fn localized_ui_label_store_validates_utf8_and_rejects_embedded_nul() {
+        static TEST_STORE: crate::UiLabelSet = crate::UiLabelSet::new();
+        assert_eq!(TEST_STORE.radio_row.cstr(), c"Custom Radio Settings");
+        assert_eq!(TEST_STORE.screen_title.cstr(), c"CUSTOM RADIO SETTINGS");
+        assert_eq!(TEST_STORE.exit_row.cstr(), c"Exit Game");
+
+        let pt_row = "Configurações da rádio".as_bytes();
+        let pt_title = "CONFIGURAÇÕES DA RÁDIO".as_bytes();
+        let pt_exit = "Sair do jogo".as_bytes();
+        assert!(TEST_STORE.apply(pt_row, pt_title, pt_exit));
+        assert_eq!(
+            TEST_STORE.radio_row.cstr().to_str().unwrap(),
+            "Configurações da rádio"
+        );
+        assert_eq!(
+            TEST_STORE.screen_title.cstr().to_str().unwrap(),
+            "CONFIGURAÇÕES DA RÁDIO"
+        );
+        assert_eq!(TEST_STORE.exit_row.cstr().to_str().unwrap(), "Sair do jogo");
+
+        // Reject embedded NUL, invalid UTF-8, empty/whitespace, control chars, or stock Settings collision.
+        assert!(!TEST_STORE.apply(b"Config\0radio", pt_title, pt_exit));
+        assert!(!TEST_STORE.apply(&[0xFF, 0xFE], pt_title, pt_exit));
+        assert!(!TEST_STORE.apply(b"   ", pt_title, pt_exit));
+        assert!(!TEST_STORE.apply(b"Line1\nLine2", pt_title, pt_exit));
+        assert!(!TEST_STORE.apply(b"Settings", pt_title, pt_exit));
+        assert!(!TEST_STORE.apply("Configurações".as_bytes(), pt_title, pt_exit));
+        assert!(!TEST_STORE.apply(pt_exit, pt_title, pt_exit));
+        assert!(!TEST_STORE.apply(&[b'A'; 256], pt_title, pt_exit));
+        // Previous valid PT-BR strings remain intact after every rejected input.
+        assert_eq!(
+            TEST_STORE.radio_row.cstr().to_str().unwrap(),
+            "Configurações da rádio"
+        );
+        TEST_STORE.reset();
+        assert_eq!(TEST_STORE.radio_row.cstr(), c"Custom Radio Settings");
     }
     #[test]
     fn stale_plugin_focus_cannot_redirect_map_or_settings() {

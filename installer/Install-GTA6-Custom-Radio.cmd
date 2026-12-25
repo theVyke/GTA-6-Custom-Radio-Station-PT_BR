@@ -680,6 +680,21 @@ function Copy-ModFiles([string]$src, [string]$dir, [string]$profilePath) {
             }
         }
     }
+    # Shipped localization catalogs live next to fonts/theme under plugins\gta6-custom-radio\locales.
+    $srcLocales = Join-Path $srcData 'locales'
+    $locales = Join-Path $plugins "$DATA_NAME\locales"
+    if (Test-Path -LiteralPath $srcLocales -PathType Container) {
+        $localeFiles = @(Get-ChildItem -LiteralPath $srcLocales -File -Filter '*.json')
+        foreach ($lf in $localeFiles) {
+            if (!$lf.Length) { throw "Incomplete radio package: empty locale $($lf.Name)" }
+        }
+        if ($localeFiles.Count -gt 0) {
+            New-Item -ItemType Directory -Force -Path $locales | Out-Null
+            foreach ($lf in $localeFiles) {
+                Copy-Item -LiteralPath $lf.FullName -Destination (Join-Path $locales $lf.Name) -Force
+            }
+        }
+    }
     # Earlier versions' song fingerprints: no longer used (Custom is a native station).
     foreach ($f in @('custom-index.lsix', 'dj-index.lsix')) {
         $old = Join-Path $data $f

@@ -93,6 +93,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/check_log.py --self-test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/export_i18n_inventory.py --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/check_i18n.py --self-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/check_i18n.py --strict-length --audit-sources
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/tests/Release/gta6cr_menu_persistence.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
@@ -112,6 +118,8 @@ jobs:
           build/mod/Release/gta6cr_menu_integration.exe --check-native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/mod/Release/gta6cr_menu_integration.exe --check-stations
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          build/mod/Release/gta6cr_menu_integration.exe --check-pt-br "$env:RUNNER_TEMP/pt-br-$([guid]::NewGuid())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/mod/Release/gta6cr_menu_integration.exe --check-blockers "$env:RUNNER_TEMP/blockers-$([guid]::NewGuid())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -210,7 +218,8 @@ jobs:
                   'plugins\gta6-custom-radio\radio.ini','plugins\gta6-custom-radio\youtube.txt',
                   'plugins\gta6-custom-radio\README.txt','plugins\gta6-custom-radio\.installed-version',
                   'plugins\gta6-custom-radio\fonts\Barlow-SemiBold.ttf','plugins\gta6-custom-radio\fonts\BarlowCondensed-Bold.ttf',
-                  'plugins\gta6-custom-radio\fonts\barlow-OFL.txt','plugins\gta6-custom-radio\music'
+                  'plugins\gta6-custom-radio\fonts\barlow-OFL.txt','plugins\gta6-custom-radio\locales\pt-BR.json',
+                  'plugins\gta6-custom-radio\music'
           foreach ($f in $must) { if (-not (Test-Path (Join-Path $bin $f))) { throw "missing after install: $f" } }
           if (-not (Select-String -Path (Join-Path $bin 'vise.ini') -Pattern '^\s*enable_overlay\s*=\s*true' -Quiet)) { throw 'vise.ini has no enable_overlay = true' }
           if (Get-ChildItem -Recurse $bin -Filter *.zip) { throw 'a zip was left in the runner folder' }

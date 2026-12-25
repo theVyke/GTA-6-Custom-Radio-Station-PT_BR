@@ -370,7 +370,8 @@ void setup_radio_menu() {
         const auto folder=g_dir+L"\\stations";
         CreateDirectoryW(folder.c_str(),nullptr);
         auto result=ShellExecuteW(nullptr,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
-        return (INT_PTR)result>32?"Opened your stations folder.":"Could not open the stations folder.";
+        return (INT_PTR)result>32 ? fm::i18n::tr("stations.folder.opened_msg", "Opened your stations folder.")
+                                  : fm::i18n::tr("stations.folder.open_error", "Could not open the stations folder.");
     };
     a.prepare_local_move=[](const std::string &path) {return prepare_local_move(g_dir,path);};
     a.folder = []() -> std::string {

@@ -179,7 +179,7 @@ struct NowPlayingCard {
             const CardSong s = song();   // read after the counter: at least that new
             const bool skip = skip_ms != 0;
             skip_ms = 0;
-            if (((t.mode == 2 && our_live) || (t.mode && (skip || up))) && !s.title.empty()) {
+            if (((t.mode == 2 && (our_live || c.foot)) || (t.mode && (skip || up))) && !s.title.empty()) {
                 show(s, c.cur, t.now);
                 why = skip ? "skip" : up ? "update" : "new song";
             }
